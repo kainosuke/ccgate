@@ -148,6 +148,7 @@ type Option func(*runtimeOptions)
 
 type runtimeOptions struct {
 	targetName            string
+	targetSlug            string
 	promptSection         string
 	hasRecentTranscript   bool
 	loadStaticPermissions func(cwd string) any
@@ -159,6 +160,16 @@ type runtimeOptions struct {
 // back to a generic phrasing if unset.
 func WithTargetName(name string) Option {
 	return func(o *runtimeOptions) { o.targetName = name }
+}
+
+// WithTargetSlug enables per-invocation status file writing under
+// config.StatusDir() and tags the status filename / payload with the
+// given slug (e.g. "claude", "codex"). When unset, no status file is
+// written. The slug must be filesystem-safe -- it is embedded
+// verbatim in filenames. See docs-dev/plan/status-file/README.md for
+// the on-disk contract.
+func WithTargetSlug(slug string) Option {
+	return func(o *runtimeOptions) { o.targetSlug = slug }
 }
 
 // WithPromptSection injects target-specific guidance about which
@@ -225,6 +236,9 @@ func Run(stdin io.Reader, stdout io.Writer, opts config.LoadOptions, runOpts ...
 	logger, cleanup := initLogger(cfg.ResolveLogPath(), cfg.IsLogDisabled(), cfg.GetLogMaxSize())
 	defer cleanup()
 	slog.SetDefault(logger)
+
+	statusPath := writeStatusFile(ro.targetSlug, input, cfg)
+	defer removeStatusFile(statusPath)
 
 	slog.Info("hook invoked",
 		"tool", input.ToolName,

@@ -253,6 +253,16 @@ func StateDir(sub string) string {
 	return filepath.Join(stateDir(), sub)
 }
 
+// StatusDir returns the $XDG_STATE_HOME/ccgate/status/ directory
+// where ccgate writes one JSON file per in-flight hook invocation.
+// External watchers (e.g. an IDE extension) tail this directory to
+// surface "ccgate is judging" UI while the hook is blocked on the
+// LLM. The directory is shared across targets; per-invocation
+// filenames carry the target slug to disambiguate.
+func StatusDir() string {
+	return filepath.Join(stateDir(), "status")
+}
+
 // Load composes the runtime config from three layers, all using the
 // same merge semantics:
 //
