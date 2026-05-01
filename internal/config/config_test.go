@@ -460,6 +460,46 @@ func TestLoadLayerSemantics(t *testing.T) {
 	}
 }
 
+func TestClaudeCLIDefaultTimeout(t *testing.T) {
+	t.Parallel()
+
+	cfg := ProviderConfig{Name: ProviderClaudeCLI, Model: DefaultModel}
+	if got := cfg.GetTimeoutMS(); got != DefaultClaudeCLITimeoutMS {
+		t.Fatalf("claude-cli default timeout = %d, want %d", got, DefaultClaudeCLITimeoutMS)
+	}
+}
+
+func TestClaudeCLIExplicitTimeoutOverridesDefault(t *testing.T) {
+	t.Parallel()
+
+	cfg := ProviderConfig{Name: ProviderClaudeCLI, Model: DefaultModel, TimeoutMS: intPtr(90_000)}
+	if got := cfg.GetTimeoutMS(); got != 90_000 {
+		t.Fatalf("claude-cli explicit timeout = %d, want 90000", got)
+	}
+}
+
+func TestClaudeCLIPathRoundtrip(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	path := filepath.Join(dir, "test.jsonnet")
+	content := `{ provider: { name: "claude-cli", model: "claude-haiku-4-5", cli_path: "/usr/local/bin/claude" } }`
+	if err := os.WriteFile(path, []byte(content), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := Default()
+	if err := mergeConfigFile(path, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Provider.Name != ProviderClaudeCLI {
+		t.Fatalf("name = %q, want %q", cfg.Provider.Name, ProviderClaudeCLI)
+	}
+	if cfg.Provider.CLIPath != "/usr/local/bin/claude" {
+		t.Fatalf("cli_path = %q, want %q", cfg.Provider.CLIPath, "/usr/local/bin/claude")
+	}
+}
+
 func gitRun(t *testing.T, dir string, args ...string) {
 	t.Helper()
 	cmd := exec.Command("git", args...)

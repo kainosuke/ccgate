@@ -136,6 +136,7 @@ Set the API key for your chosen provider. `CCGATE_*_API_KEY` is preferred and ov
 | `anthropic`     | `CCGATE_ANTHROPIC_API_KEY` | `ANTHROPIC_API_KEY`  | <https://platform.claude.com/settings/keys> |
 | `openai`        | `CCGATE_OPENAI_API_KEY`    | `OPENAI_API_KEY`     | <https://platform.openai.com/api-keys>      |
 | `gemini`        | `CCGATE_GEMINI_API_KEY`    | `GEMINI_API_KEY`     | <https://aistudio.google.com/app/api-keys>  |
+| `claude-cli`    | _none_ (uses subscription OAuth) | _none_         | Run `claude login` once with your Team / Enterprise plan account. See [docs/claude-cli-provider.md](docs/claude-cli-provider.md). |
 
 To route through an OpenAI- or Anthropic-compatible proxy (LiteLLM proxy, Azure OpenAI, on-prem gateway, ...), set `provider.base_url` and use the matching native provider — see [Routing through a compatible proxy](#routing-through-a-compatible-proxy).
 
@@ -222,10 +223,11 @@ Project-local configs are loaded only when **not tracked by Git**.
 
 | Field                    | Type                              | Default                                                                       | Description                                                                                            |
 |--------------------------|-----------------------------------|-------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------|
-| `provider.name`          | string                            | `"anthropic"`                                                                 | Provider name. One of `"anthropic"`, `"openai"`, `"gemini"`.                                            |
+| `provider.name`          | string                            | `"anthropic"`                                                                 | Provider name. One of `"anthropic"`, `"openai"`, `"gemini"`, `"claude-cli"`.                            |
 | `provider.model`         | string                            | `"claude-haiku-4-5"`                                                          | Model name. Examples: `claude-haiku-4-5` / `claude-sonnet-4-6` (anthropic), `gpt-5.4-nano-2026-03-17` (openai), `gemini-3-flash-preview` (gemini). When routing through a compatible proxy, use whatever model name the proxy exposes (e.g. `anthropic/claude-haiku-4-5`). |
-| `provider.base_url`      | string                            | `""`                                                                          | Override the provider's API base URL. Empty = use the SDK default. Use this to route through an OpenAI- / Anthropic-compatible proxy (LiteLLM proxy, Azure OpenAI, on-prem gateway, regional endpoint, ...). |
-| `provider.timeout_ms`    | int                               | `20000`                                                                       | API timeout (ms). `0` = no timeout.                                                                    |
+| `provider.base_url`      | string                            | `""`                                                                          | Override the provider's API base URL. Empty = use the SDK default. Use this to route through an OpenAI- / Anthropic-compatible proxy (LiteLLM proxy, Azure OpenAI, on-prem gateway, regional endpoint, ...). Not used by `claude-cli`. |
+| `provider.cli_path`      | string                            | `""`                                                                          | Path to the `claude` binary. Only used by the `claude-cli` provider. Empty = look up `claude` on `$PATH`. |
+| `provider.timeout_ms`    | int                               | `20000` (`60000` for `claude-cli`)                                            | API / subprocess timeout (ms). `0` = no timeout.                                                       |
 | `log_path`               | string                            | `$XDG_STATE_HOME/ccgate/<target>/ccgate.log`                                  | Log file path. Supports `~` for home directory.                                                        |
 | `log_disabled`           | bool                              | `false`                                                                       | Disable logging entirely                                                                               |
 | `log_max_size`           | int                               | `5242880`                                                                     | Max log file size in bytes before rotation (default 5MB). `0` = no rotation.                           |
@@ -241,6 +243,23 @@ Project-local configs are loaded only when **not tracked by Git**.
 | `append_environment`     | string[]                          | `[]`                                                                          | Environment context appended on top of the carried-over list.                                          |
 
 `<target>` is `claude` or `codex` depending on which hook is invoked. When `XDG_STATE_HOME` is unset, ccgate falls back to `~/.local/state/ccgate/<target>/...`.
+
+### Using the `claude-cli` provider (Team / Enterprise plan, no API key)
+
+If your organization gives you a Claude **subscription** but not API credits, configure ccgate to delegate decisions to the bundled `claude` binary instead of `api.anthropic.com`. ccgate spawns `claude -p` with `--tools ""` so no recursive PermissionRequest can fire, and strips `ANTHROPIC_API_KEY` from the subprocess env so the call goes through your subscription OAuth.
+
+```jsonnet
+{
+  provider: {
+    name: 'claude-cli',
+    model: 'claude-haiku-4-5',
+    // Optional: cli_path: '/path/to/claude' if not on $PATH
+    // Optional: timeout_ms: 90000 if you use a slower model
+  },
+}
+```
+
+Trade-offs: ~1s extra latency per decision (process startup); the Claude Code subscription's per-day usage limit applies. See [docs/claude-cli-provider.md](docs/claude-cli-provider.md) for the full caveat list.
 
 ### Switching to OpenAI / Gemini
 

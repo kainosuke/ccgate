@@ -21,6 +21,14 @@
     // Alternatives:
     //   name: 'openai',  model: 'gpt-4o-mini',        (env: OPENAI_API_KEY)
     //   name: 'gemini',  model: 'gemini-2.0-flash',    (env: GEMINI_API_KEY)
+    //   name: 'claude-cli', model: 'claude-haiku-4-5'
+    //                                  (no API key needed; reuses the Claude Code subscription
+    //                                   OAuth stored by `claude login`. Intended for Team / Enterprise
+    //                                   plan users who do not have a separate API-credit budget.
+    //                                   Adds ~1s of process-startup overhead per request, so the
+    //                                   default timeout for this provider is 60s.
+    //                                   Optional: cli_path: '/path/to/claude' if the binary is
+    //                                   not on $PATH. See docs/claude-cli-provider.md.)
     // base_url: '...' overrides the provider's API endpoint. Point it
     // at an OpenAI-/Anthropic-compatible proxy (LiteLLM proxy, Azure
     // OpenAI, on-prem gateway, regional endpoint, ...) when you don't

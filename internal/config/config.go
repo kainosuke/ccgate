@@ -24,6 +24,14 @@ const (
 	DefaultMetricsMaxSize = 2 * 1024 * 1024 // 2MB
 	BaseConfigName        = "ccgate.jsonnet"
 	LocalConfigName       = "ccgate.local.jsonnet"
+
+	// claude-cli is meaningfully slower than direct API calls (process
+	// startup ~1s + non-streaming inference). 60s is a conservative
+	// default that keeps Haiku-class decisions safely under the limit
+	// even on cold starts.
+	DefaultClaudeCLITimeoutMS = 60_000
+
+	ProviderClaudeCLI = "claude-cli"
 )
 
 // FallthroughStrategy* aliases re-export the canonical values from
@@ -84,17 +92,24 @@ type ProviderConfig struct {
 	//                   appends "v1/messages" itself, so overrides
 	//                   stop at the host root (e.g. "https://my-proxy").
 	// Empty value uses the SDK default.
-	BaseURL   string `json:"base_url,omitempty"`
+	BaseURL string `json:"base_url,omitempty"`
+	// CLIPath is meaningful only for the claude-cli provider. When
+	// empty, claudecli looks up "claude" on $PATH. Other providers
+	// ignore this field.
+	CLIPath   string `json:"cli_path,omitempty"`
 	TimeoutMS *int   `json:"timeout_ms,omitempty"`
 }
 
 // GetTimeoutMS returns the timeout in milliseconds.
-// nil defaults to DefaultTimeoutMS; 0 means no timeout.
+// nil defaults to DefaultTimeoutMS (or DefaultClaudeCLITimeoutMS for claude-cli); 0 means no timeout.
 func (p ProviderConfig) GetTimeoutMS() int {
-	if p.TimeoutMS == nil {
-		return DefaultTimeoutMS
+	if p.TimeoutMS != nil {
+		return *p.TimeoutMS
 	}
-	return *p.TimeoutMS
+	if strings.EqualFold(p.Name, ProviderClaudeCLI) {
+		return DefaultClaudeCLITimeoutMS
+	}
+	return DefaultTimeoutMS
 }
 
 // Default returns a Config seeded with the provider/log/metrics

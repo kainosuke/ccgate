@@ -58,7 +58,7 @@ Only LLM-driven uncertainty is affected. The runtime-mode fallthroughs continue 
 
 - API call truncated or refused (`api_unusable`)
 - No API key set (`no_apikey`)
-- `provider.name` is not one of `anthropic` / `openai` / `gemini` (`unknown_provider`)
+- `provider.name` is not one of `anthropic` / `openai` / `gemini` / `claude-cli` (`unknown_provider`)
 - Claude `permission_mode == "bypassPermissions"` or `"dontAsk"`
 - Claude `tool_name` in `{ExitPlanMode, AskUserQuestion}` (user-interaction tools)
 

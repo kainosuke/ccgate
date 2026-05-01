@@ -31,6 +31,7 @@ import (
 	"github.com/tak848/ccgate/internal/gitutil"
 	"github.com/tak848/ccgate/internal/llm"
 	"github.com/tak848/ccgate/internal/llm/anthropic"
+	"github.com/tak848/ccgate/internal/llm/claudecli"
 	"github.com/tak848/ccgate/internal/llm/gemini"
 	"github.com/tak848/ccgate/internal/llm/openai"
 	"github.com/tak848/ccgate/internal/metrics"
@@ -281,16 +282,22 @@ func decide(ctx context.Context, cfg config.Config, in HookInput, ro runtimeOpti
 	}
 
 	providerName := strings.ToLower(cfg.Provider.Name)
-	apiKey, ok := resolveAPIKey(providerName)
-	if !ok {
-		switch providerName {
-		case "anthropic", "openai", "gemini":
+	var apiKey string
+	switch providerName {
+	case "anthropic", "openai", "gemini":
+		key, ok := resolveAPIKey(providerName)
+		if !ok {
 			slog.Warn("no API key found", "provider", cfg.Provider.Name)
 			return llm.Decision{}, false, llm.FallthroughKindNoAPIKey, "", nil, nil
-		default:
-			slog.Info("unknown provider, falling through", "provider", cfg.Provider.Name)
-			return llm.Decision{}, false, llm.FallthroughKindUnknownProvider, "", nil, nil
 		}
+		apiKey = key
+	case config.ProviderClaudeCLI:
+		// claude-cli reuses the user's Claude Code subscription OAuth
+		// stored on disk; no API key is required.
+		apiKey = ""
+	default:
+		slog.Info("unknown provider, falling through", "provider", cfg.Provider.Name)
+		return llm.Decision{}, false, llm.FallthroughKindUnknownProvider, "", nil, nil
 	}
 	// Trim whitespace so a templating mistake like `base_url: '   '`
 	// is treated as missing rather than passed through to the SDK,
@@ -311,7 +318,7 @@ func decide(ctx context.Context, cfg config.Config, in HookInput, ro runtimeOpti
 		"user_message", redactedUserMessage(p.User),
 	)
 
-	client := newProviderClient(providerName, apiKey, baseURL)
+	client := newProviderClient(providerName, apiKey, baseURL, cfg.Provider.CLIPath)
 	res, err := client.Decide(ctx, p)
 	if err != nil {
 		return llm.Decision{}, false, "", "", res.Usage, err
@@ -451,12 +458,14 @@ func resolveAPIKey(providerName string) (string, bool) {
 	return "", false
 }
 
-func newProviderClient(providerName, apiKey, baseURL string) llm.Provider {
+func newProviderClient(providerName, apiKey, baseURL, cliPath string) llm.Provider {
 	switch providerName {
 	case "openai":
 		return &openai.Client{APIKey: apiKey, BaseURL: baseURL}
 	case "gemini":
 		return &gemini.Client{APIKey: apiKey, BaseURL: baseURL}
+	case config.ProviderClaudeCLI:
+		return &claudecli.Client{CLIPath: cliPath}
 	default: // anthropic
 		return &anthropic.Client{APIKey: apiKey, BaseURL: baseURL}
 	}

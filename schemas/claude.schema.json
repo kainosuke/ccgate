@@ -13,6 +13,9 @@
         "base_url": {
           "type": "string"
         },
+        "cli_path": {
+          "type": "string"
+        },
         "timeout_ms": {
           "type": "integer"
         }
