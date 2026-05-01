@@ -38,6 +38,11 @@ import (
 // provider.cli_path is empty. Absolute paths are also supported.
 const DefaultCLIPath = "claude"
 
+// jsonOutputSuffix is appended to the system prompt to instruct the model
+// to emit raw JSON instead of Markdown. Without this, claude -p returns
+// Markdown prose even when --json-schema is provided.
+const jsonOutputSuffix = "\n\nOUTPUT FORMAT: Respond ONLY with a valid JSON object matching the provided schema. No markdown, no code fences. Raw JSON only. Example: {\"behavior\":\"allow\",\"reason\":\"brief reason\",\"deny_message\":\"\"}"
+
 // Env vars stripped from the subprocess environment so `claude -p`
 // falls back to its OAuth credentials. CCGATE_ANTHROPIC_API_KEY is
 // ccgate's own override; we strip it too so a user who set it for the
@@ -72,14 +77,19 @@ type Client struct {
 // The IsError / Subtype fields let us recognise upstream-detected
 // failures (rate-limit, login-required, refusal, ...) and surface
 // them as Unusable rather than parse-failing on the result string.
+//
+// StructuredOutput is populated by claude when --json-schema is used
+// without --tools "". When tools are disabled the field is absent/null
+// and the result string must be parsed instead.
 type resultEnvelope struct {
-	Type       string `json:"type"`
-	Subtype    string `json:"subtype"`
-	IsError    bool   `json:"is_error"`
-	Result     string `json:"result"`
-	DurationMS int64  `json:"duration_ms"`
-	NumTurns   int    `json:"num_turns"`
-	Usage      struct {
+	Type             string          `json:"type"`
+	Subtype          string          `json:"subtype"`
+	IsError          bool            `json:"is_error"`
+	Result           string          `json:"result"`
+	StructuredOutput json.RawMessage `json:"structured_output"`
+	DurationMS       int64           `json:"duration_ms"`
+	NumTurns         int             `json:"num_turns"`
+	Usage            struct {
 		InputTokens  int64 `json:"input_tokens"`
 		OutputTokens int64 `json:"output_tokens"`
 	} `json:"usage"`
@@ -111,9 +121,8 @@ func (c *Client) Decide(ctx context.Context, p llm.Prompt) (llm.Result, error) {
 		"-p",
 		"--output-format", "json",
 		"--input-format", "text",
-		"--system-prompt", p.System,
+		"--system-prompt", p.System + jsonOutputSuffix,
 		"--json-schema", string(schemaJSON),
-		"--tools", "",
 		"--no-session-persistence",
 		"--strict-mcp-config",
 		"--mcp-config", `{"mcpServers":{}}`,
@@ -217,20 +226,48 @@ func parseResponse(stdout []byte) (llm.Result, error) {
 
 	text := strings.TrimSpace(env.Result)
 	slog.Info("claude-cli response", "raw", text, "duration_ms", env.DurationMS, "num_turns", env.NumTurns)
-	if text == "" {
+	if text == "" && len(env.StructuredOutput) == 0 {
 		slog.Warn("claude -p returned empty result")
 		return llm.Result{Usage: usage, Unusable: true}, nil
 	}
 
+	// Prefer structured_output when present (populated when --tools is not
+	// disabled). Fall back to parsing the result string which may carry
+	// markdown code fences when the model ignores the raw-JSON instruction.
 	var output llm.Output
-	if err := json.Unmarshal([]byte(text), &output); err != nil {
-		slog.Warn("claude -p result is not valid JSON for llm.Output", "error", err)
-		return llm.Result{Usage: usage, Unusable: true}, nil
+	if len(env.StructuredOutput) > 0 && string(env.StructuredOutput) != "null" {
+		if err := json.Unmarshal(env.StructuredOutput, &output); err != nil {
+			slog.Warn("claude -p structured_output is not valid llm.Output", "error", err)
+			return llm.Result{Usage: usage, Unusable: true}, nil
+		}
+	} else {
+		parsed := stripCodeFences(text)
+		if err := json.Unmarshal([]byte(parsed), &output); err != nil {
+			slog.Warn("claude -p result is not valid JSON for llm.Output", "error", err)
+			return llm.Result{Usage: usage, Unusable: true}, nil
+		}
 	}
 	if output.Behavior == llm.BehaviorDeny && strings.TrimSpace(output.DenyMessage) == "" {
 		output.DenyMessage = llm.DefaultDenyMessage
 	}
 	return llm.Result{Output: output, Usage: usage}, nil
+}
+
+// stripCodeFences removes a leading ```[lang]\n fence and its closing \n```
+// from s. Returns s unchanged if no fences are present.
+func stripCodeFences(s string) string {
+	if !strings.HasPrefix(s, "```") {
+		return s
+	}
+	nl := strings.IndexByte(s, '\n')
+	if nl < 0 {
+		return s
+	}
+	body := s[nl+1:]
+	if idx := strings.LastIndex(body, "\n```"); idx >= 0 {
+		return strings.TrimSpace(body[:idx])
+	}
+	return strings.TrimSpace(body)
 }
 
 // outputSchema is the JSON Schema for llm.Output, identical in

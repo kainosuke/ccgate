@@ -111,7 +111,7 @@ func TestDecideFakeRunCmdHappyPath(t *testing.T) {
 	c := &Client{
 		runCmd: func(ctx context.Context, name string, args []string, env []string, stdin io.Reader) ([]byte, error) {
 			// Sanity: required args are present.
-			must := []string{"-p", "--output-format", "json", "--system-prompt", "--tools"}
+			must := []string{"-p", "--output-format", "json", "--system-prompt", "--json-schema"}
 			for _, m := range must {
 				if !contains(args, m) {
 					t.Errorf("argv missing %q: %v", m, args)
@@ -192,4 +192,41 @@ func buildEnvelopeRaw(t *testing.T, raw string) []byte {
 	}
 	_ = reflect.ValueOf // silence unused import if reflect isn't needed
 	return []byte(raw)
+}
+
+func TestStripCodeFences(t *testing.T) {
+	t.Parallel()
+	cases := []struct{ in, want string }{
+		{`{"a":1}`, `{"a":1}`},
+		{"```json\n{\"a\":1}\n```", `{"a":1}`},
+		{"```\n{\"a\":1}\n```", `{"a":1}`},
+		{"```json\n{\"a\":1}", `{"a":1}`},
+	}
+	for _, c := range cases {
+		got := stripCodeFences(c.in)
+		if got != c.want {
+			t.Errorf("stripCodeFences(%q) = %q, want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestParseResponseCodeFencedJSON(t *testing.T) {
+	t.Parallel()
+	inner, _ := json.Marshal(llm.Output{Behavior: llm.BehaviorAllow, Reason: "ok", DenyMessage: ""})
+	envelope := struct {
+		Type    string `json:"type"`
+		IsError bool   `json:"is_error"`
+		Result  string `json:"result"`
+	}{Type: "result", IsError: false, Result: "```json\n" + string(inner) + "\n```"}
+	raw, _ := json.Marshal(envelope)
+	res, err := parseResponse(raw)
+	if err != nil {
+		t.Fatalf("parseResponse: %v", err)
+	}
+	if res.Unusable {
+		t.Fatal("expected usable result")
+	}
+	if res.Output.Behavior != llm.BehaviorAllow {
+		t.Errorf("behavior = %q", res.Output.Behavior)
+	}
 }
