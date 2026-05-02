@@ -25,3 +25,7 @@ mise run vet      # Run go vet
 - Never silently discard errors
 - Table-driven tests
 - Named constants for magic numbers
+
+## Language
+
+- コマンド実行時の description（理由）は日本語で記述すること

@@ -39,11 +39,12 @@ func LoadOptions() (config.LoadOptions, error) {
 	}
 	sd := config.StateDir("claude")
 	return config.LoadOptions{
-		GlobalConfigPath:          filepath.Join(home, ".claude", config.BaseConfigName),
-		ProjectLocalRelativePaths: []string{filepath.Join(".claude", config.LocalConfigName)},
-		EmbedDefaults:             defaultsJsonnet,
-		DefaultLogPath:            filepath.Join(sd, "ccgate.log"),
-		DefaultMetricsPath:        filepath.Join(sd, "metrics.jsonl"),
+		GlobalConfigPath:           filepath.Join(home, ".claude", config.BaseConfigName),
+		ProjectSharedRelativePaths: []string{filepath.Join(".claude", config.BaseConfigName)},
+		ProjectLocalRelativePaths:  []string{filepath.Join(".claude", config.LocalConfigName)},
+		EmbedDefaults:              defaultsJsonnet,
+		DefaultLogPath:             filepath.Join(sd, "ccgate.log"),
+		DefaultMetricsPath:         filepath.Join(sd, "metrics.jsonl"),
 	}, nil
 }
 

@@ -226,6 +226,12 @@ type LoadOptions struct {
 	// GlobalConfigPath is the absolute path of the per-user config
 	// (e.g. ~/.claude/ccgate.jsonnet, ~/.codex/ccgate.jsonnet).
 	GlobalConfigPath string
+	// ProjectSharedRelativePaths lists project-level config locations
+	// relative to the repo root that are loaded without a git-tracking
+	// check. Intended for team-shared configs committed to the repo
+	// (e.g. .claude/ccgate.jsonnet). Applied after GlobalConfigPath
+	// and before ProjectLocalRelativePaths.
+	ProjectSharedRelativePaths []string
 	// ProjectLocalRelativePaths lists project-local config locations
 	// relative to the repo root (or cwd when not in a git repo).
 	// Each candidate is read in order and layered on top of the
@@ -263,7 +269,7 @@ func StatusDir() string {
 	return filepath.Join(stateDir(), "status")
 }
 
-// Load composes the runtime config from three layers, all using the
+// Load composes the runtime config from four layers, all using the
 // same merge semantics:
 //
 //   - lists `allow` / `deny` / `environment` REPLACE the carried-over
@@ -274,12 +280,16 @@ func StatusDir() string {
 //   - scalars (`provider.*` / `log_*` / `metrics_*` /
 //     `fallthrough_strategy`) overwrite per-field when set.
 //
-// Layers, applied in order:
+// Layers, applied in order (weakest to strongest):
 //
 //  1. opts.EmbedDefaults -- always applied first, the always-present
 //     base ccgate ships with.
 //  2. opts.GlobalConfigPath -- if the file exists, layered on top.
-//  3. opts.ProjectLocalRelativePaths -- each existing untracked file
+//  3. opts.ProjectSharedRelativePaths -- each existing file under the
+//     repo root, layered on top in the order given. No git-tracking
+//     check; intended for team-shared configs committed to the repo
+//     (e.g. .claude/ccgate.jsonnet).
+//  4. opts.ProjectLocalRelativePaths -- each existing untracked file
 //     under the repo root, layered on top in the order given.
 //
 // Pre-v0.6 ccgate skipped step 1 whenever step 2 succeeded, which
@@ -301,6 +311,12 @@ func Load(opts LoadOptions, cwd string) (LoadResult, error) {
 		}
 	} else {
 		source = SourceGlobalConfig
+	}
+
+	for _, path := range projectLocalConfigPaths(cwd, opts.ProjectSharedRelativePaths) {
+		if err := mergeConfigFile(path, &cfg); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return LoadResult{Config: cfg}, fmt.Errorf("project config %s: %w", path, err)
+		}
 	}
 
 	for _, path := range safeProjectLocalConfigPaths(cwd, opts.ProjectLocalRelativePaths) {

@@ -460,6 +460,111 @@ func TestLoadLayerSemantics(t *testing.T) {
 	}
 }
 
+func TestLoadProjectSharedLayer(t *testing.T) {
+	// Verifies the four-layer priority order:
+	//   embedded < global < project-shared < project-local
+	// Project-shared configs are loaded without a git-tracking check
+	// (intended for committed team configs like .claude/ccgate.jsonnet).
+	// Project-local configs are only loaded when untracked.
+	dir := t.TempDir()
+	setHomeEnv(t, dir)
+
+	fakeDir := filepath.Join(dir, ".fake")
+	if err := os.MkdirAll(fakeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// global: replaces embedded allow
+	if err := os.WriteFile(filepath.Join(fakeDir, BaseConfigName), []byte(`{ allow: ['global'] }`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Set up a git repo so safeProjectLocalConfigPaths can check tracking status.
+	repoDir := filepath.Join(dir, "repo")
+	if err := os.MkdirAll(repoDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitRun(t, repoDir, "init")
+	gitRun(t, repoDir, "config", "user.email", "test@test.com")
+	gitRun(t, repoDir, "config", "user.name", "test")
+
+	repoFakeDir := filepath.Join(repoDir, ".fake")
+	if err := os.MkdirAll(repoFakeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// project-shared: written but NOT committed (git-tracking check skipped for shared layer)
+	if err := os.WriteFile(filepath.Join(repoFakeDir, BaseConfigName), []byte(`{ append_allow: ['shared'] }`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// project-local: untracked file (loaded by safeProjectLocalConfigPaths)
+	if err := os.WriteFile(filepath.Join(repoFakeDir, LocalConfigName), []byte(`{ append_allow: ['local'] }`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := LoadOptions{
+		GlobalConfigPath:           filepath.Join(dir, ".fake", BaseConfigName),
+		ProjectSharedRelativePaths: []string{filepath.Join(".fake", BaseConfigName)},
+		ProjectLocalRelativePaths:  []string{filepath.Join(".fake", LocalConfigName)},
+		EmbedDefaults:              `{ provider: { name: 'anthropic', model: 'claude-haiku-4-5' }, allow: ['embedded'] }`,
+		DefaultLogPath:             filepath.Join(dir, "ccgate.log"),
+		DefaultMetricsPath:         filepath.Join(dir, "metrics.jsonl"),
+	}
+
+	lr, err := Load(opts, repoDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"global", "shared", "local"}
+	if !reflect.DeepEqual(lr.Config.Allow, want) {
+		t.Errorf("allow = %v, want %v", lr.Config.Allow, want)
+	}
+}
+
+func TestLoadProjectSharedLayerOverridesGlobal(t *testing.T) {
+	// project-shared with a replace-mode field overrides global.
+	dir := t.TempDir()
+	setHomeEnv(t, dir)
+
+	fakeDir := filepath.Join(dir, ".fake")
+	if err := os.MkdirAll(fakeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(fakeDir, BaseConfigName), []byte(`{ allow: ['global'] }`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// No git repo needed here since ProjectLocalRelativePaths is empty.
+	repoDir := filepath.Join(dir, "repo")
+	repoFakeDir := filepath.Join(repoDir, ".fake")
+	if err := os.MkdirAll(repoFakeDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repoFakeDir, BaseConfigName), []byte(`{ allow: ['shared-override'] }`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := LoadOptions{
+		GlobalConfigPath:           filepath.Join(dir, ".fake", BaseConfigName),
+		ProjectSharedRelativePaths: []string{filepath.Join(".fake", BaseConfigName)},
+		EmbedDefaults:              `{ provider: { name: 'anthropic', model: 'claude-haiku-4-5' }, allow: ['embedded'] }`,
+		DefaultLogPath:             filepath.Join(dir, "ccgate.log"),
+		DefaultMetricsPath:         filepath.Join(dir, "metrics.jsonl"),
+	}
+
+	lr, err := Load(opts, repoDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	want := []string{"shared-override"}
+	if !reflect.DeepEqual(lr.Config.Allow, want) {
+		t.Errorf("allow = %v, want %v", lr.Config.Allow, want)
+	}
+}
+
 func TestClaudeCLIDefaultTimeout(t *testing.T) {
 	t.Parallel()
 
